@@ -1,0 +1,9 @@
+[
+  {
+    "student_id": "TEST_01",
+    "intervals_seen": 0,
+    "total_intervals": 63,
+    "presence_ratio": 0.0,
+    "status": "ABSENT"
+  }
+]
