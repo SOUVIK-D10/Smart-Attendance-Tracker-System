@@ -1,0 +1,6 @@
+numpy
+opencv-python
+torch>=2.0
+face_recognition
+onnxruntime
+uniface[cpu]
