@@ -2,11 +2,13 @@ from uniface.spoofing import MiniFASNet
 import cv2 as cv
 import numpy as np
 import os
+from pathlib import Path
 
 # Path Settings
 detector_path = r"C:\Users\USER\OpenCV\models\face_detection_yunet_2023mar.onnx"
 recognizer_path = r"C:\Users\USER\OpenCV\models\face_recognition_sface_2021dec.onnx"
-train_img_path = r"C:\Users\USER\OpenCV\Smart_Attendence_system\friends"
+npz_path = Path(__file__).resolve().parent / "embeddings.npz"
+#train_img_path = r"C:\Users\USER\OpenCV\Smart_Attendence_system\friends"
 
 # Models Initialization
 detector = cv.FaceDetectorYN.create(detector_path, "", (360, 360), score_threshold=0.8)
@@ -25,9 +27,16 @@ def get_embeddings(frame, face):
     embedding = recognizer.feature(aligned_face)
     return embedding.flatten()
 
+def iter_embeddings(new_embedding, embeddings_list):                      # Each embeddings_list contains 10 embeddings for each student
+    score_list = []
+    for embedding in embeddings_list:
+        score = recognizer.match(new_embedding, embedding, cv.FaceRecognizerSF_FR_COSINE)
+        score_list.append(score)
+        return np.argmax(score_list)
+
 
 # Load and encode all training images
-for filename in os.listdir(train_img_path):
+"""for filename in os.listdir(train_img_path):
     if not filename.lower().endswith((".jpg", ".jpeg", ".png")):
         continue
 
@@ -45,8 +54,13 @@ for filename in os.listdir(train_img_path):
     known_embeddings.append(embedding)
     class_names.append(os.path.splitext(filename)[0])
 
-print(f"Enrolled students : {class_names}")
+print(f"Enrolled students : {class_names}")"""
 
+# Getting the embeddings and student names of the enrolled students
+with np.load(npz_path) as data:
+    enrolled_embeddings = data["embeddings"]
+    student_ids = data["student_ids"]
+    image_names = data["image_names"]
 
 cap = cv.VideoCapture(0)
 
@@ -80,13 +94,13 @@ while True:
 
             # If the face is real and the confidence is above the threshold, proceed with recognition
             if result.is_real and result.confidence > SPOOF_CONFIDENCE:                                
-                embedding = get_embeddings(frame, face)
+                new_embedding = get_embeddings(frame, face)
 
                 best_index = -1
                 best_score= -1
 
-                for i, known_embedding in enumerate(known_embeddings):
-                    score = recognizer.match(embedding, known_embedding, cv.FaceRecognizerSF_FR_COSINE)
+                for i, embeddings_list in enumerate(enrolled_embeddings):
+                    score = iter_embeddings(new_embedding, embeddings_list)
                     if score > best_score:
                         best_score = score
                         best_index = i
