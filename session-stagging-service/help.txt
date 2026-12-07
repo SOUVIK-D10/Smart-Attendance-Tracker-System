@@ -1,0 +1,31 @@
+run setup.bat 
+from this session-stagging-service after running setup
+python -m src.mains
+then connect mobile RSTP/MJPEG server or any other comparable media streaming using api calls.
+
+**** Multiple camara handling supported
+**** footage-storage stores media segments in folders named by device_id
+***> NEXT : Cron Jobs
+
+** quick env **
+APP_NAME=Entry Point Server
+APP_HOST=0.0.0.0
+APP_PORT=8000
+APP_DEBUG=True
+APP_RELOAD=True
+
+DB_URL=sqlite:///../database/meta-data.db
+STORAGE_DIR=../footage-storage
+
+STREAM_ID=web_cam
+PLATFORM=windows
+SOURCE=0
+SEGMENT_SECONDS=60.0
+FOURCC=mp4v
+EXT=mp4
+RECONNECT_DELAY=5.0
+MAX_RETRIES=6
+FALLBACK_FPS=30.0
+LOG_LEVEL=DEBUG
+
+CRON_INTERVAL_SECONDS=3600
