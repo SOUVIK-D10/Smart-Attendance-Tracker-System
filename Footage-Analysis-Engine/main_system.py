@@ -1,7 +1,7 @@
 import cv2 as cv
 import numpy as np
 import pandas as pd
-from dattetime import datetime
+from datetime import datetime
 
 import csv
 import os
@@ -36,7 +36,7 @@ def iter_embeddings(new_embedding, embeddings_list):                      # Each
     for embedding in embeddings_list:
         score = recognizer.match(new_embedding, embedding, cv.FaceRecognizerSF_FR_COSINE)
         score_list.append(score)
-        return np.argmax(score_list)
+    return np.argmax(score_list)
 
 def update(name,time_in, time_out):
     if name in record.index:
