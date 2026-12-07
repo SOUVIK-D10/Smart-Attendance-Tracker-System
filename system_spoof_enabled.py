@@ -1,8 +1,11 @@
-from uniface.spoofing import MiniFASNet
 import cv2 as cv
 import numpy as np
+import pandas as pd
+
 import os
 from pathlib import Path
+
+from uniface.spoofing import MiniFASNet
 
 # Path Settings
 detector_path = r"C:\Users\USER\OpenCV\models\face_detection_yunet_2023mar.onnx"
@@ -34,27 +37,12 @@ def iter_embeddings(new_embedding, embeddings_list):                      # Each
         score_list.append(score)
         return np.argmax(score_list)
 
-
-# Load and encode all training images
-"""for filename in os.listdir(train_img_path):
-    if not filename.lower().endswith((".jpg", ".jpeg", ".png")):
-        continue
-
-    img_path = os.path.join(train_img_path, filename)
-    img = cv.imread(img_path)
-    h, w = img.shape[:2]
-    detector.setInputSize((w, h))
-    _, face = detector.detect(img)
-
-    if face is None or len(face) == 0:
-        print(f"No face found in {filename}")
-        continue
-
-    embedding = get_embeddings(img, face[0])
-    known_embeddings.append(embedding)
-    class_names.append(os.path.splitext(filename)[0])
-
-print(f"Enrolled students : {class_names}")"""
+def update(name,time_in, time_out):
+    if name in record.index:
+        record.at[name, "time_in"] = time_in
+        record.at[name, "time_out"] = time_out
+        record.at[name, "time_spent"] = str(datetime.strptime(time_out) - datetime.strptime(time_in))
+        
 
 # Getting the embeddings and student names of the enrolled students
 with np.load(npz_path) as data:
@@ -62,13 +50,13 @@ with np.load(npz_path) as data:
     student_ids = data["student_ids"]
     image_names = data["image_names"]
 
-cap = cv.VideoCapture(0)
+camera_in = cv.VideoCapture(0)
 
-if not cap.isOpened():
+if not camera_in.isOpened():
     raise RuntimeError("Couldn't open the camera")
 
 while True:
-    success, frame = cap.read()
+    success, frame = camera_in.read()
 
     if not success:
         raise RuntimeError("Failed to read frame from camera.")
@@ -107,7 +95,8 @@ while True:
                     
                 if best_score > RECOGNITION_THRESHOLD and best_index>=0:
                     name = class_names[best_index]
-                    #print(name)
+                    time_in = datetime.now().strftime("%H:%M:%S")
+                    update(name, time_in, None)
                 else:
                     name = "Unknown"
 
@@ -120,5 +109,5 @@ while True:
         break
 
 
-cap.release()
+camera_in.release()
 cv.destroyAllWindows()
