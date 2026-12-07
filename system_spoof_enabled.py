@@ -50,6 +50,9 @@ with np.load(npz_path) as data:
     student_ids = data["student_ids"]
     image_names = data["image_names"]
 
+record = pd.DataFrame(index=student_ids, columns=["time-in", "time_out", "time_spent"])
+
+# Start recording video from cmera
 camera_in = cv.VideoCapture(0)
 
 if not camera_in.isOpened():
