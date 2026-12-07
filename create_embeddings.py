@@ -77,7 +77,7 @@ def create_embeddings():
     image_names = []
 
     for student_id, image_paths in images_by_student.items():
-        current_student_embedding = []
+        current_student_embeddings = []
         
         for image_path in image_paths:
             image = cv2.imread(str(image_path))
@@ -93,8 +93,9 @@ def create_embeddings():
 
             aligned_face = recognizer.alignCrop(image, faces[0])
             embedding = recognizer.feature(aligned_face).flatten().astype(np.float32)
+            current_student_embeddings.append(embedding)
 
-        current_student_embedding.append(embedding)
+        embeddings.append(current_student_embeddings)
         student_ids.append(student_id)
         image_names.append(image_path.name)
 
