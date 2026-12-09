@@ -225,3 +225,6 @@ __marimo__/
 *.csv
 *.npz
 students/*
+test/
+*.db
+*.mp4

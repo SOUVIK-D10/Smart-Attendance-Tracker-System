@@ -21,6 +21,10 @@ echo EXT= >> .env
 echo RECONNECT_DELAY= >> .env
 echo FALLBACK_FPS= >> .env
 echo LOG_LEVEL= >> .env
-echo CRON_INTERVAL_SECONDS= >> .env
+echo REDIS_STREAM_NAME= >> .env
+echo SCHEDULED_HOUR= >> .env
+echo SCHEDULED_MINUTE= >> .env
+echo SCHEDULED_SECOND= >> .env
+echo TIMEZONE_SECOND= >> .env
 
 type help.txt

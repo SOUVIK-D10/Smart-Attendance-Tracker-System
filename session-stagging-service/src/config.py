@@ -74,6 +74,7 @@ class Config:
 
     # cron job settings
     cron_interval_seconds: int = _get_int("CRON_INTERVAL_SECONDS", 60)
+    stream_name: str = _get_env("REDIS_STREAM_NAME","recorded:session:stream")
 
 
 config = Config()

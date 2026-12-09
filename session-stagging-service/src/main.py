@@ -3,29 +3,36 @@ import logging
 
 from fastapi import FastAPI
 import uvicorn
-from .config import config
+from .config import config as default_config
 from .database import init_db
 from .video_recorder.datamodels import RegisterDeviceRequest
 from .video_recorder.recorder import CameraManager, CameraSpec
+from .cron_jobs.job import create_daily_publisher_scheduler
 
-logging.basicConfig(level=config.log_level.upper())
+logging.basicConfig(level=default_config.log_level.upper())
 logger = logging.getLogger(__name__)
 
-camera_manager = CameraManager(cfg=config)
+camera_manager = CameraManager(cfg=default_config)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     logger.info("Initializing database...")
     init_db()
+    bg_job = create_daily_publisher_scheduler()
+    bg_job.start()
+    logger.info("Background scheduler started for daily 18:00 segment publish.")
     try:
         yield
     finally:
+        logger.info("Shutting down background scheduler...")
+        if bg_job.running:
+            bg_job.shutdown(wait= not default_config.app_debug)
         logger.info("Shutting down all camera recorders...")
         camera_manager.stop_all()
 
 
-app = FastAPI(title=config.app_name, lifespan=lifespan)
+app = FastAPI(title=default_config.app_name, lifespan=lifespan)
 
 
 @app.post("/register-device", status_code=202)
@@ -61,8 +68,9 @@ async def list_cameras():
 if __name__ == "__main__":
     uvicorn.run(
         "src.main:app",
-        host=config.app_host,
-        port=config.app_port,
-        reload=config.app_reload,
-        log_level=config.log_level,
+        host=default_config.app_host,
+        port=default_config.app_port,
+        reload=default_config.app_reload,
+        log_level=default_config.log_level,
+        workers=1
     )
