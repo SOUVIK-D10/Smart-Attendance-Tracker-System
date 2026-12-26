@@ -6,19 +6,24 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 import pandas as pd
-
 from uniface.spoofing import MiniFASNet
 
+# Set FFmpeg RTSP transport/timeout options before opening streams.
+os.environ.setdefault(
+    "OPENCV_FFMPEG_CAPTURE_OPTIONS",
+    "rtsp_transport;tcp|stimeout;5000000",
+)
+
 # Path Settings
-DETECTOR_FILENAME = "face_detection_yunet_2023mar.onnx"
-RECOGNIZER_FILENAME = "face_recognition_sface_2021dec.onnx"
+DETECTOR_FILENAME = "yunet.onnx"
+RECOGNIZER_FILENAME = "sface.onnx"
 ANTISPOOF_FILENAME = "2.7_80x80_MiniFASNetV2.pth"
 
 base_dir = Path(__file__).resolve().parent
 detector_path = base_dir.parent / "models" / DETECTOR_FILENAME
 recognizer_path = base_dir.parent / "models" / RECOGNIZER_FILENAME
 npz_path = base_dir / "embeddings.npz"
-#train_img_path = r"C:\Users\USER\OpenCV\Smart_Attendence_system\friends"
+# train_img_path = r"C:\Users\USER\OpenCV\Smart_Attendence_system\friends"
 
 # Constants
 SPOOF_CONFIDENCE = 0.75
@@ -26,8 +31,10 @@ RECOGNITION_THRESHOLD = 0.363
 
 
 def create_models():
-    detector = cv.FaceDetectorYN.create(detector_path, "", (360, 360), score_threshold=0.8)
-    recognizer = cv.FaceRecognizerSF.create(recognizer_path, "")
+    detector = cv.FaceDetectorYN.create(
+        str(detector_path), "", (360, 360), score_threshold=0.8
+    )
+    recognizer = cv.FaceRecognizerSF.create(str(recognizer_path), "")
     spoofer = MiniFASNet()
     return detector, recognizer, spoofer
 
@@ -39,11 +46,21 @@ def get_embeddings(frame, face, recognizer):
 
 
 def iter_embeddings(new_embedding, embeddings_list, recognizer):
+    arr = np.asarray(embeddings_list, dtype=np.float32)
+    if arr.ndim == 1:
+        candidates = [arr]
+    else:
+        candidates = arr
+
     score_list = []
-    for embedding in embeddings_list:
-        score = recognizer.match(new_embedding, embedding, cv.FaceRecognizerSF_FR_COSINE)
+    for embedding in candidates:
+        score = recognizer.match(
+            new_embedding,
+            np.asarray(embedding, dtype=np.float32),
+            cv.FaceRecognizerSF_FR_COSINE,
+        )
         score_list.append(score)
-    return np.max(score_list)
+    return float(np.max(score_list)) if score_list else -1.0
 
 
 def update_record(record, student_id, column, timestamp):
@@ -59,6 +76,7 @@ def process_frame(frame, record, timestamp_column, detector, recognizer, spoofer
 
     if faces is None:
         return frame
+
     for face in faces:
         x, y, box_width, box_height = face[:4].astype(int)
         x1 = max(0, x)
@@ -71,11 +89,21 @@ def process_frame(frame, record, timestamp_column, detector, recognizer, spoofer
 
         result = spoofer.predict(frame, (x1, y1, x2, y2))
         if not (result.is_real and result.confidence > SPOOF_CONFIDENCE):
+            cv.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 255), 2)
+            cv.putText(
+                frame,
+                f"SPOOF {result.confidence:.2f}",
+                (x1, max(20, y1 - 10)),
+                cv.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (0, 0, 255),
+                2,
+            )
             continue
 
         new_embedding = get_embeddings(frame, face, recognizer)
         best_index = -1
-        best_score = -1
+        best_score = -1.0
 
         for index, embedding_list in enumerate(enrolled_embeddings):
             score = iter_embeddings(new_embedding, embedding_list, recognizer)
@@ -87,7 +115,7 @@ def process_frame(frame, record, timestamp_column, detector, recognizer, spoofer
             student_id = student_ids[best_index]
             name = image_names[best_index]
             timestamp = datetime.now()
-            update_record(record, student_id, timestamp_column, timestamp)   # Updating the record
+            update_record(record, student_id, timestamp_column, timestamp)
             display_timestamp = timestamp.strftime("%H:%M:%S")
         else:
             student_id = "Unknown"
@@ -99,7 +127,7 @@ def process_frame(frame, record, timestamp_column, detector, recognizer, spoofer
         cv.putText(
             frame,
             f"{name}:{student_id} {display_timestamp} {best_score:.2f}",
-            (x1, y1 - 10),
+            (x1, max(20, y1 - 10)),
             cv.FONT_HERSHEY_SIMPLEX,
             0.9,
             (0, 255, 0),
@@ -109,41 +137,39 @@ def process_frame(frame, record, timestamp_column, detector, recognizer, spoofer
     return frame
 
 
-# Getting the embeddings, student Ids and Student names from the embeddings.npz file
-
+# Load embeddings, student IDs, and names from embeddings.npz.
 with np.load(npz_path) as data:
     enrolled_embeddings = data["embeddings"]
     student_ids = data["student_ids"]
     image_names = data["image_names"]
 
-
-# Dataframe to track time in and time out for each student
-
+# DataFrames to track time_in and time_out per student.
 record_in = pd.DataFrame(
     {
-        "time_in": pd.Series([[] for _ in student_ids], index=student_ids, dtype=object),               # Incoming timestamp recording
+        "time_in": pd.Series([[] for _ in student_ids], index=student_ids, dtype=object),
     }
 )
 record_out = pd.DataFrame(
     {
-        "time_out": pd.Series([[] for _ in student_ids], index=student_ids, dtype=object),              # Outgoing timestamp recording
+        "time_out": pd.Series([[] for _ in student_ids], index=student_ids, dtype=object),
     }
 )
 
 
-
 def read_and_process(camera, camera_name, record, timestamp_column, models):
     success, frame = camera.read()
-    if not success:
+    if not success or frame is None:
         raise RuntimeError(f"Failed to read a frame from the {camera_name} camera.")
 
     detector, recognizer, spoofer = models
     return process_frame(frame, record, timestamp_column, detector, recognizer, spoofer)
 
 
-# Configure the outgoing stream with CAMERA_OUT_URL before running this script.
-url_in = os.environ.get("CAMERA_IN_URL", "rtsp://10.163.78.193:8554")
-url_out = os.environ.get("CAMERA_OUT_URL", "").strip()
+# Configure both RTSP streams via environment variables.
+url_in = os.environ.get("CAMERA_IN_URL", "rtsp://10.127.161.113:8554/video").strip()
+url_out = os.environ.get("CAMERA_OUT_URL", "rtsp://192.0.0.4:8554/video").strip()
+if not url_in:
+    raise ValueError("Set CAMERA_IN_URL to the incoming camera's RTSP URL.")
 if not url_out:
     raise ValueError("Set CAMERA_OUT_URL to the outgoing camera's RTSP URL.")
 
@@ -154,9 +180,9 @@ camera_out = cv.VideoCapture(url_out, cv.CAP_FFMPEG)
 
 try:
     if not camera_in.isOpened():
-        raise RuntimeError("Couldn't open the incoming camera")
+        raise RuntimeError(f"Couldn't open the incoming camera: {url_in}")
     if not camera_out.isOpened():
-        raise RuntimeError("Couldn't open the outgoing camera")
+        raise RuntimeError(f"Couldn't open the outgoing camera: {url_out}")
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         while True:
@@ -180,11 +206,18 @@ try:
             frame_in = incoming.result()
             frame_out = outgoing.result()
 
-            cv.imshow("Incoming Camera", frame_in)
-            cv.imshow("Outgoing Camera", frame_out)
+            # cv.imshow("Incoming Camera", frame_in)
+            # cv.imshow("Outgoing Camera", frame_out)
             if cv.waitKey(1) & 0xFF == ord("x"):
                 break
 finally:
     camera_in.release()
     camera_out.release()
-    cv.destroyAllWindows()
+    try:
+        cv.destroyAllWindows()
+    except cv.error:
+        pass
+    print("Incoming records:")
+    print(record_in)
+    print("Outgoing records:")
+    print(record_out)

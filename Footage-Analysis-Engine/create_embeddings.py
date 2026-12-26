@@ -22,8 +22,8 @@ OUTPUT_PATH = BASE_DIR / "embeddings.npz"
 MODELS_DIRS = (BASE_DIR.parent / "models", BASE_DIR)
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 IMAGES_PER_STUDENT = 10
-DETECTOR_FILENAME = "face_detection_yunet_2023mar.onnx"
-RECOGNIZER_FILENAME = "face_recognition_sface_2021dec.onnx"
+DETECTOR_FILENAME = "E:\\SLT Labs\\Group Projects\\Smart-Attendance-Tracker-System\\Footage-Analysis-Engine\\models\\yunet.onnx"
+RECOGNIZER_FILENAME = "E:\\SLT Labs\\Group Projects\\Smart-Attendance-Tracker-System\\Footage-Analysis-Engine\\models\\sface.onnx"
 
 
 def find_model(filename):
