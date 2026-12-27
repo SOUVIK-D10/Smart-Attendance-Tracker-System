@@ -16,7 +16,7 @@ DETECTOR_PATH = BASE_DIR.parent / "models" / DETECTOR_FILENAME
 RECOGNIZER_PATH = BASE_DIR.parent / "models" / RECOGNIZER_FILENAME
 NPZ_PATH = BASE_DIR / "embeddings.npz"
 
-SPOOF_CONFIDENCE = 0.75
+SPOOF_CONFIDENCE = 0.85
 RECOGNITION_THRESHOLD = 0.363
 
 
@@ -43,8 +43,10 @@ def analyze_video(
     recognizer_path: str,
     frame_stride: int,
     out_queue: mp.Queue,
+    show_preview: bool = False,
 ) -> None:
     """Single self-contained analysis function executed inside one worker process."""
+    window_name = f"SATS Preview - {stream_label}"
     try:
         cv.setNumThreads(1)
         os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -68,6 +70,7 @@ def analyze_video(
         events: list[tuple[str, str, float, int]] = []
         frame_idx = 0
         processed_frames = 0
+        last_size: tuple[int, int] | None = None
 
         try:
             while True:
@@ -80,8 +83,12 @@ def analyze_video(
                     continue
 
                 height, width = frame.shape[:2]
-                detector.setInputSize((width, height))
+                if last_size != (width, height):
+                    detector.setInputSize((width, height))
+                    last_size = (width, height)
+
                 _, faces = detector.detect(frame)
+                vis_frame = frame.copy() if show_preview else None
 
                 if faces is not None:
                     video_sec = frame_idx / fps
@@ -92,8 +99,22 @@ def analyze_video(
                         if x2 <= x1 or y2 <= y1:
                             continue
 
-                        result = spoofer.predict(frame, (x1, y1, x2, y2))
-                        if not (result.is_real and result.confidence > SPOOF_CONFIDENCE):
+                        bbox = np.array([int(x1), int(y1), int(x2), int(y2)], dtype=np.int32)
+                        result = spoofer.predict(frame, bbox)
+                        is_real = bool(result.is_real and result.confidence > SPOOF_CONFIDENCE)
+
+                        if not is_real:
+                            if vis_frame is not None:
+                                cv.rectangle(vis_frame, (x1, y1), (x2, y2), (0, 0, 255), 2)
+                                cv.putText(
+                                    vis_frame,
+                                    f"SPOOF ({result.confidence:.2f})",
+                                    (x1, max(20, y1 - 8)),
+                                    cv.FONT_HERSHEY_SIMPLEX,
+                                    0.55,
+                                    (0, 0, 255),
+                                    2,
+                                )
                             continue
 
                         aligned = recognizer.alignCrop(frame, face)
@@ -107,14 +128,52 @@ def analyze_video(
                                 best_score = score
                                 best_index = idx
 
+                        label = "UNKNOWN"
+                        color = (0, 255, 255)
                         if best_index >= 0 and best_score > RECOGNITION_THRESHOLD:
                             student_id = str(student_ids[best_index])
                             events.append((student_id, column_name, video_sec, frame_idx))
+                            label = f"{student_id} ({best_score:.2f})"
+                            color = (0, 255, 0)
+
+                        if vis_frame is not None:
+                            cv.rectangle(vis_frame, (x1, y1), (x2, y2), color, 2)
+                            cv.putText(
+                                vis_frame,
+                                label,
+                                (x1, max(20, y1 - 8)),
+                                cv.FONT_HERSHEY_SIMPLEX,
+                                0.55,
+                                color,
+                                2,
+                            )
+
+                if vis_frame is not None:
+                    hud = f"{stream_label} | frame={frame_idx} | hits={len(events)}"
+                    cv.putText(
+                        vis_frame,
+                        hud,
+                        (12, 28),
+                        cv.FONT_HERSHEY_SIMPLEX,
+                        0.7,
+                        (255, 255, 255),
+                        2,
+                    )
+                    cv.imshow(window_name, vis_frame)
+                    if (cv.waitKey(1) & 0xFF) == ord("q"):
+                        break
 
                 processed_frames += 1
+                # if processed_frames % 300 == 0:
+                print(
+                    f"[{stream_label}] frame={frame_idx} processed={processed_frames} hits={len(events)}",
+                    flush=True,
+                )
                 frame_idx += 1
         finally:
             cap.release()
+            if show_preview:
+                cv.destroyWindow(window_name)
 
         out_queue.put(
             {
@@ -133,6 +192,7 @@ def trigger_two_core_analysis(
     video_in: str,
     video_out: str,
     frame_stride: int = 1,
+    show_preview: bool = True,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Launcher function that spawns two core processes calling analyze_video."""
     with np.load(NPZ_PATH) as data:
@@ -159,6 +219,7 @@ def trigger_two_core_analysis(
             str(RECOGNIZER_PATH),
             frame_stride,
             result_queue,
+            show_preview,
         ),
     )
     proc_out = ctx.Process(
@@ -172,16 +233,17 @@ def trigger_two_core_analysis(
             str(RECOGNIZER_PATH),
             frame_stride,
             result_queue,
+            False,  # keep outgoing headless to avoid dual-window GUI contention
         ),
     )
 
     proc_in.start()
-    proc_out.start()
+    # proc_out.start()
 
     results = [result_queue.get(), result_queue.get()]
 
     proc_in.join()
-    proc_out.join()
+    # proc_out.join()
 
     for res in results:
         if not res["ok"]:
@@ -202,11 +264,25 @@ def trigger_two_core_analysis(
 
 
 if __name__ == "__main__":
-    video_in = os.environ.get("VIDEO_IN_PATH", str(BASE_DIR / "in.mp4"))
-    video_out = os.environ.get("VIDEO_OUT_PATH", str(BASE_DIR / "out.mp4"))
+    video_in = (
+        "E:\\SLT Labs\\Group Projects\\Smart-Attendance-Tracker-System\\"
+        "session-stagging-service\\footage-storage\\MnC26-IN\\"
+        "MnC26-IN_20261226_155502_067475.mp4"
+    )
+    video_out = (
+        "E:\\SLT Labs\\Group Projects\\Smart-Attendance-Tracker-System\\"
+        "session-stagging-service\\footage-storage\\CSE203-IN\\"
+        "CSE203-IN_20261226_055233_779132.mp4"
+    )
     frame_stride = int(os.environ.get("FRAME_STRIDE", "1"))
+    show_preview = True
 
-    record_in, record_out = trigger_two_core_analysis(video_in, video_out, frame_stride)
+    record_in, record_out = trigger_two_core_analysis(
+        video_in,
+        video_out,
+        frame_stride,
+        show_preview=show_preview,
+    )
 
     print("Incoming records:")
     print(record_in)
